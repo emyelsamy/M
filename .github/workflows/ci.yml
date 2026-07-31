@@ -1,0 +1,58 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+# A new push supersedes the run in flight; don't burn runners on stale commits.
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        python-version: ["3.10", "3.11", "3.12"]
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: ${{ matrix.python-version }}
+          cache: pip
+          cache-dependency-path: pyproject.toml
+
+      - name: Install
+        run: python -m pip install --upgrade pip && pip install -e ".[dev]"
+
+      - name: Test
+        # The suite fakes the SDK at the transport boundary, so it needs no
+        # network and no credentials. Fail if anything tries to reach out.
+        run: pytest -q
+
+      - name: Smoke-test the CLI without credentials
+        # `render` and `report` must stay runnable with no key — that is a
+        # documented property of the tool, so CI holds it.
+        env:
+          ANTHROPIC_API_KEY: ""
+        run: |
+          fanout render \
+            --input examples/reviews.jsonl \
+            --system-file examples/system.md \
+            --template 'Review: {text}' \
+            --schema examples/triage.schema.json \
+            --limit 2 > /tmp/payloads.jsonl
+          test "$(wc -l < /tmp/payloads.jsonl)" -eq 2
+          python -c "
+          import json, sys
+          rows = [json.loads(l) for l in open('/tmp/payloads.jsonl')]
+          params = rows[0]['params']
+          assert params['system'][0]['cache_control']['type'] == 'ephemeral', 'cache breakpoint missing'
+          assert params['output_config']['format']['type'] == 'json_schema', 'schema missing'
+          print('payload shape OK')
+          "

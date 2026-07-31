@@ -1,5 +1,7 @@
 # fanout
 
+[![CI](https://github.com/emyelsamy/M/actions/workflows/ci.yml/badge.svg)](https://github.com/emyelsamy/M/actions/workflows/ci.yml)
+
 A batch inference runner for the Claude API, built around one question: **how do
 you run the same prompt over 50,000 records for as little money and wall-clock
 time as possible, without silently corrupting the output?**
@@ -181,6 +183,10 @@ uv run pytest
 transport boundary. All request-shaping logic is pure functions over dicts,
 which is what makes the tricky parts (cache placement, model-specific validation
 rules, batch/fallback interactions) testable at all.
+
+CI runs the suite on Python 3.10–3.12, then smoke-tests the CLI with no
+credentials present, so "runs without an API key" stays a property the build
+enforces rather than a claim in this README.
 
 ## A note on scope
 
