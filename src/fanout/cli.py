@@ -152,7 +152,13 @@ def _build_client(async_client: bool) -> Any:
     import anthropic
 
     try:
-        return anthropic.AsyncAnthropic() if async_client else anthropic.Anthropic()
+        # max_retries=0: fanout owns retries (see transport.AnthropicTransport),
+        # so leaving the SDK layer on would multiply the configured ceiling.
+        return (
+            anthropic.AsyncAnthropic(max_retries=0)
+            if async_client
+            else anthropic.Anthropic(max_retries=0)
+        )
     except Exception as exc:  # noqa: BLE001 - turned into a readable message
         raise ConfigError(
             "could not construct an Anthropic client. Set ANTHROPIC_API_KEY, or run "
@@ -210,6 +216,18 @@ def cmd_run(args: argparse.Namespace) -> int:
     stats.skipped = skipped
     _emit_warnings(stats.warnings)
     print(format_summary(summarize(read_results(args.out))))
+    # The summary is derived from the results file, which has no row for the
+    # pre-warm — report its cost here so the run's total is honest.
+    if stats.prewarm_usage is not None and stats.prewarm_usage.total_input_tokens:
+        cost = stats.prewarm_cost_usd
+        amount = f"${cost:.4f}" if cost is not None else "unknown cost"
+        written = stats.prewarm_usage.cache_creation_input_tokens
+        detail = (
+            f"{written:,} tokens written once"
+            if written
+            else "prefix was already cached"
+        )
+        print(f"cache pre-warm      +{amount} ({detail})")
     return 0 if stats.failed == 0 else 1
 
 

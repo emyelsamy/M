@@ -129,6 +129,10 @@ class RunStats:
     cost_known: bool = True
     started_at: float = field(default_factory=time.monotonic)
     warnings: list[str] = field(default_factory=list)
+    # The cache pre-warm is billed but writes no result row, so it is tracked
+    # separately rather than being silently dropped from the run's total.
+    prewarm_usage: Usage | None = None
+    prewarm_cost_usd: float | None = None
 
     @property
     def done(self) -> int:
@@ -162,7 +166,13 @@ async def prewarm_cache(
     if params is None:
         return False
     try:
-        await transport.create(params)
+        response = await transport.create(params)
+        # The pre-warm writes the prefix to cache, which is billed. It produces
+        # no result row, so without this it would be invisible spend.
+        stats.prewarm_usage = Usage.from_sdk(getattr(response, "usage", None))
+        stats.prewarm_cost_usd = estimate_cost(
+            stats.prewarm_usage, spec.model, cache_ttl=spec.cache_ttl or "5m"
+        )
         return True
     except Exception as exc:  # noqa: BLE001 - best-effort optimization
         if is_fatal(exc):

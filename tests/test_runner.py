@@ -228,6 +228,48 @@ async def test_cache_is_prewarmed_once_before_the_fan_out(tmp_path):
     assert transport.calls[0]["max_tokens"] == 0
 
 
+async def test_only_fanout_retries_so_attempts_are_truthful(monkeypatch):
+    # Two retry layers multiply instead of capping: an SDK default of 2 under
+    # --max-retries 3 is up to 12 attempts, and the SDK's are invisible to the
+    # `attempts` field. Assert the SDK layer is off.
+    from fanout.transport import AnthropicTransport
+
+    captured: dict = {}
+
+    class FakeAsyncClient:
+        def __init__(self, **kwargs):
+            captured.update(kwargs)
+
+    monkeypatch.setattr(anthropic, "AsyncAnthropic", FakeAsyncClient)
+    AnthropicTransport()
+    assert captured["max_retries"] == 0
+
+
+async def test_prewarm_cost_is_tracked_not_swallowed(tmp_path):
+    # The pre-warm writes the prefix to cache and is billed for it, but produces
+    # no result row — so it has to be accounted for separately.
+    def responder(params, index):
+        if params.get("max_tokens") == 0:
+            return FakeMessage(content=[], usage=FakeUsage(cache_creation_input_tokens=5000))
+        return FakeMessage.text("ok")
+
+    with ResultLog(tmp_path / "out.jsonl") as log:
+        stats = await run_records(
+            make_records(2), SPEC, FakeTransport(responder), log, render=render
+        )
+    assert stats.prewarm_usage is not None
+    assert stats.prewarm_usage.cache_creation_input_tokens == 5000
+    assert stats.prewarm_cost_usd is not None and stats.prewarm_cost_usd > 0
+
+
+async def test_no_prewarm_cost_when_prewarm_is_skipped(tmp_path):
+    with ResultLog(tmp_path / "out.jsonl") as log:
+        stats = await run_records(
+            make_records(1), SPEC, FakeTransport(), log, render=render, prewarm=False
+        )
+    assert stats.prewarm_usage is None
+
+
 async def test_prewarm_can_be_disabled(tmp_path):
     transport = FakeTransport()
     with ResultLog(tmp_path / "out.jsonl") as log:
