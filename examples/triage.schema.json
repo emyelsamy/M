@@ -1,0 +1,23 @@
+{
+  "type": "object",
+  "properties": {
+    "sentiment": {
+      "type": "string",
+      "enum": ["positive", "negative", "mixed", "neutral"]
+    },
+    "topics": {
+      "type": "array",
+      "items": {
+        "type": "string",
+        "enum": ["shipping", "quality", "price", "support", "fit"]
+      }
+    },
+    "severity": {
+      "type": "string",
+      "enum": ["none", "low", "medium", "high"]
+    },
+    "confident": { "type": "boolean" }
+  },
+  "required": ["sentiment", "topics", "severity", "confident"],
+  "additionalProperties": false
+}
