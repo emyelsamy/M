@@ -173,6 +173,30 @@ fanout render --input examples/reviews.jsonl \
 fanout report results.jsonl
 ```
 
+### Drive the whole pipeline end to end
+
+`tools/mock_api.py` is a small stand-in for the Messages API. Point the SDK at
+it and the real CLI runs the real transport layer over real HTTP — concurrency,
+pre-warm, caching, retries, resume and all:
+
+```bash
+python tools/mock_api.py &                     # listens on 127.0.0.1:8787
+export ANTHROPIC_BASE_URL=http://127.0.0.1:8787
+export ANTHROPIC_API_KEY=not-a-real-key        # the mock ignores it
+
+fanout run --input examples/reviews.jsonl --out /tmp/triage.jsonl \
+  --system-file examples/system.md --template 'Review: {text}' \
+  --schema examples/triage.schema.json --max-tokens 512 --concurrency 8
+```
+
+The mock deliberately misbehaves so the interesting paths run: it treats the
+first request for a prefix as a cache write and the rest as reads, refuses one
+record outright, and fails another twice with a 500 before letting it through.
+Kill the results file halfway and rerun the same command to watch resume work.
+
+This exercises fanout's plumbing, **not** the real API's behavior — the mock
+only knows what this project believes the wire format to be.
+
 ## Tests
 
 ```bash

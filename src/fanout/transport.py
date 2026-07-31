@@ -106,10 +106,13 @@ class Transport(Protocol):
 class AnthropicTransport:
     """Routes params to the beta or standard endpoint, streaming when needed."""
 
-    def __init__(self, client: Any | None = None, *, max_retries: int = 2) -> None:
-        # max_retries here is the SDK's own retry layer; the runner adds a
-        # second, observable layer on top so retries show up in the results log.
-        self._client = client or anthropic.AsyncAnthropic(max_retries=max_retries)
+    def __init__(self, client: Any | None = None, *, sdk_retries: int = 0) -> None:
+        # The SDK's own retry layer is switched OFF on purpose. fanout retries in
+        # call_with_retry, and stacking the two would multiply rather than cap:
+        # --max-retries 3 against an SDK default of 2 means up to 12 attempts,
+        # with the SDK's retries invisible to the `attempts` field in the results
+        # log. One observable layer is worth more than two hidden ones.
+        self._client = client or anthropic.AsyncAnthropic(max_retries=sdk_retries)
 
     def _messages(self, params: dict[str, Any]) -> Any:
         return self._client.beta.messages if uses_beta(params) else self._client.messages
